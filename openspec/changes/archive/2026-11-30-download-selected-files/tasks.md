@@ -19,7 +19,7 @@
 ## 4. Verificação integrada
 
 - [x] 4.1 Rodar `.\gradlew.bat test`, `.\gradlew.bat distZip`, `.\scripts\smoke-test.ps1` e `.\gradlew.bat smokeTest "-PmcpExe=$PWD\build\dist\moodle-mcp\moodle-mcp.exe"`; verificar que tudo passa
-- [ ] 4.2 Pedir ao usuário um teste real pelo Claude (ex.: "baixe o PDF da última aula de <disciplina>") e conferir que só o arquivo esperado foi baixado; nenhum agente chama o Moodle real por conta própria
+- [x] 4.2 Pedir ao usuário um teste real pelo Claude (ex.: "baixe o PDF da última aula de <disciplina>") e conferir que só o arquivo esperado foi baixado; nenhum agente chama o Moodle real por conta própria
 
 ## Workflow follow-up
 

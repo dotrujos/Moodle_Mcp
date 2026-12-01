@@ -23,7 +23,7 @@
 ## 5. Verificação integrada
 
 - [x] 5.1 Rodar `.\gradlew.bat test`, `.\gradlew.bat distZip`, `.\scripts\smoke-test.ps1` e o `smokeTest` contra o `.exe`; verificar que tudo passa
-- [ ] 5.2 Pedir ao usuário que reinstale a pasta `moodle-mcp\` e confira, com a conta real, que `perfil` funciona e que `%USERPROFILE%\.moodle-mcp\token` foi trocado por `token.enc`; nenhum agente chama o Moodle real por conta própria
+- [x] 5.2 Pedir ao usuário que reinstale a pasta `moodle-mcp\` e confira, com a conta real, que `perfil` funciona e que `%USERPROFILE%\.moodle-mcp\token` foi trocado por `token.enc`; nenhum agente chama o Moodle real por conta própria
 
 ## Workflow follow-up
 
