@@ -28,6 +28,16 @@ Sobre o `baixar_arquivos_curso`:
 - Nomes inválidos no Windows são corrigidos automaticamente.
 - Em cursos grandes ele demora, porque baixa **um arquivo por vez**. O servidor da Mackenzie derruba rajadas de requisições.
 
+### Escolher onde salvar
+
+Os downloads vão para a **pasta padrão**, a não ser que você peça outra no chat:
+
+- "Baixe os arquivos de Circuitos Digitais" → vão para a pasta padrão;
+- "Baixe os arquivos de Circuitos Digitais em `D:\Faculdade`" → o Claude passa `destino` e eles vão para `D:\Faculdade\<curso>\...`.
+
+A pasta padrão é `%USERPROFILE%\Documents\Moodle`. Para mudá-la de vez, defina `MOODLE_DOWNLOAD_DIR` na configuração do cliente MCP (veja a seção 2).
+O resultado do download sempre informa a pasta final.
+
 ## 1. Pegar o token
 
 O login é SSO Office 365, então usuário e senha não funcionam pela API. O caminho é o fluxo

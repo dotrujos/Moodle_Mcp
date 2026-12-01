@@ -193,6 +193,15 @@ class McpStdioIT {
         assertEquals(new TreeSet<>(List.of("configurar_token", "perfil", "listar_cursos", "prazos", "notas",
                 "conteudo_curso", "baixar_arquivos_curso")), nomes);
 
+        // descrição do destino orienta a só passar quando o usuário pedir, e cita a pasta padrão
+        for (JsonNode t : tools) {
+            if (t.path("name").asText().equals("baixar_arquivos_curso")) {
+                String destino = t.path("inputSchema").path("properties").path("destino").path("description").asText();
+                assertTrue(destino.contains("Documents\\Moodle"), destino);
+                assertTrue(destino.contains("usuário pedir"), destino);
+            }
+        }
+
         // resultado em JSON, com acentos intactos
         JsonNode r3 = s.tool("conteudo_curso", "{\"cursoId\":5}");
         assertFalse(r3.path("isError").asBoolean(), r3.toString());

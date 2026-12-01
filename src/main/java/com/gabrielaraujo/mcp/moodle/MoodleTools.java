@@ -174,12 +174,14 @@ public class MoodleTools {
     }
 
     @Tool(name = "baixar_arquivos_curso", description = "Baixa todos os arquivos de um curso para "
-            + "<destino>\\<nome curto do curso>\\<NN - seção>\\. Pula arquivos que já existem com o mesmo tamanho. "
-            + "Pode demorar em cursos grandes.")
+            + "<destino>\\<nome curto do curso>\\<NN - seção>\\. Sem 'destino', usa a pasta padrão "
+            + "(MOODLE_DOWNLOAD_DIR, ou %USERPROFILE%\\Documents\\Moodle). Pula arquivos que já existem com o "
+            + "mesmo tamanho. Pode demorar em cursos grandes. O resultado informa a pasta final.")
     public RelatorioDownload baixarArquivosCurso(
             @ToolArg(description = "Id do curso") Long cursoId,
-            @ToolArg(description = "Pasta base de destino. Padrão: MOODLE_DOWNLOAD_DIR ou %USERPROFILE%\\Documents\\Moodle",
-                    required = false) String destino) {
+            @ToolArg(description = "Pasta base de destino. Só informe quando o usuário pedir uma pasta específica; "
+                    + "caso contrário omita, e a pasta padrão será usada (MOODLE_DOWNLOAD_DIR ou "
+                    + "%USERPROFILE%\\Documents\\Moodle).", required = false) String destino) {
         long id = validarCurso(cursoId);
         return executar(() -> {
             JsonNode cursos = moodle.chamar("core_course_get_courses_by_field", Map.of("field", "id", "value", id))
