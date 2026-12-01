@@ -50,7 +50,11 @@ class MoodleToolsTest {
         String b64 = Base64.getEncoder().encodeToString("s:::NOVO-SEGREDO:::p".getBytes(StandardCharsets.UTF_8));
         var r = tools.configurarToken("moodlemobile://token=" + b64);
         assertFalse(r.toString().contains("NOVO-SEGREDO"));
-        assertEquals("NOVO-SEGREDO", Files.readString(Path.of(r.arquivo())));
+        assertTrue(r.arquivo().endsWith("token.enc"), r.arquivo());
+        String conteudo = Files.readString(Path.of(r.arquivo()));
+        assertTrue(conteudo.startsWith("moodle-mcp-enc-v1:"));
+        assertFalse(conteudo.contains("NOVO-SEGREDO"));
+        assertEquals("NOVO-SEGREDO", tokenStore.resolver());
     }
 
     @Test

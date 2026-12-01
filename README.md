@@ -51,10 +51,29 @@ oficial do app móvel:
    - pelo chat, pedindo ao Claude para usar a tool `configurar_token` com a URL;
    - ou definindo a variável de ambiente `MOODLE_TOKEN` com o token já decodificado.
 
-O token fica em `%USERPROFILE%\.moodle-mcp\token`. Se `MOODLE_TOKEN` estiver definida, ela tem precedência.
+Se `MOODLE_TOKEN` estiver definida, ela tem precedência sobre o arquivo.
 O token não expira sozinho: só deixa de valer se você trocar a senha ou se o administrador o revogar.
 
-> ⚠️ O token dá **acesso total à sua conta** pela API. Não faça commit dele, não cole em chats e não compartilhe o arquivo.
+> ⚠️ O token dá **acesso total à sua conta** pela API. Não faça commit dele, não cole em chats e não compartilhe os arquivos abaixo.
+
+### Como o token é guardado
+
+O token é salvo **criptografado**. Não é preciso instalar nada nem digitar senha.
+
+| O quê | Onde |
+|---|---|
+| Token cifrado | `%USERPROFILE%\.moodle-mcp\token.enc` |
+| Par de chaves RSA-3072 | `%LOCALAPPDATA%\moodle-mcp\chaves\chave-privada.pem` e `chave-publica.pem` |
+
+- Na primeira vez que você salva o token, o `moodle-mcp.exe` gera o par de chaves sozinho e restringe a pasta das chaves ao seu usuário do Windows.
+- O token é cifrado com AES-256-GCM, e a chave AES é cifrada com a chave pública RSA (OAEP/SHA-256).
+- Quem usava a versão anterior tinha o token em texto puro, em `%USERPROFILE%\.moodle-mcp\token`. Esse arquivo é cifrado e apagado automaticamente no primeiro uso.
+
+**O que isso protege:** vazamento só do arquivo do token, por exemplo num commit, num backup ou numa sincronização da pasta do perfil com o OneDrive. Sem a chave, que fica em outra pasta, o `token.enc` não serve para nada.
+
+**O que não protege:** a chave privada é um arquivo sem senha. Quem tiver acesso ao seu usuário do Windows, ou copiar **as duas** pastas, consegue decifrar o token. A variável `MOODLE_TOKEN`, se você usar, continua em texto puro.
+
+**Perdeu ou apagou as chaves?** O servidor responde "Não foi possível decifrar o token… Configure o token de novo". Basta salvar o token outra vez (passo 5 acima): um novo par de chaves é gerado.
 
 ## 2. Registrar no cliente MCP
 

@@ -69,12 +69,81 @@ class TokenStoreTest {
     }
 
     @Test
-    void salvaNoPerfilSemExporToken() throws Exception {
+    void salvaCifradoNoPerfilSemExporToken() throws Exception {
         TokenStore store = new TokenStore(k -> null, home);
         Path arq = store.salvar(url("abc:::SEGREDO:::p"));
-        assertEquals(home.resolve(".moodle-mcp").resolve("token"), arq);
-        assertEquals("SEGREDO", Files.readString(arq));
+        assertEquals(home.resolve(".moodle-mcp").resolve("token.enc"), arq);
+        String conteudo = Files.readString(arq);
+        assertTrue(conteudo.startsWith("moodle-mcp-enc-v1:"));
+        assertFalse(conteudo.contains("SEGREDO"));
         assertFalse(arq.toString().contains("SEGREDO"));
+        assertEquals("SEGREDO", store.resolver());
+    }
+
+    @Test
+    void chavesForaDaPastaDoToken() {
+        TokenStore store = new TokenStore(k -> null, home);
+        store.salvar(url("a:::SEGREDO"));
+        assertFalse(store.pastaChaves().startsWith(store.arquivo().getParent()));
+        assertTrue(Files.isRegularFile(store.pastaChaves().resolve("chave-privada.pem")));
+        assertEquals(home.resolve("AppData").resolve("Local").resolve("moodle-mcp").resolve("chaves"),
+                store.pastaChaves());
+    }
+
+    @Test
+    void salvarApagaLegado() throws Exception {
+        TokenStore store = new TokenStore(k -> null, home);
+        Files.createDirectories(store.arquivoLegado().getParent());
+        Files.writeString(store.arquivoLegado(), "ANTIGO");
+        store.salvar(url("a:::NOVO"));
+        assertFalse(Files.exists(store.arquivoLegado()));
+        assertEquals("NOVO", store.resolver());
+    }
+
+    @Test
+    void migraLegadoNoPrimeiroUso() throws Exception {
+        TokenStore store = new TokenStore(k -> null, home);
+        Files.createDirectories(store.arquivoLegado().getParent());
+        Files.writeString(store.arquivoLegado(), "  LEGADO123 \n");
+        assertEquals("LEGADO123", store.resolver());
+        assertFalse(Files.exists(store.arquivoLegado()));
+        assertTrue(Files.isRegularFile(store.arquivo()));
+        assertFalse(Files.readString(store.arquivo()).contains("LEGADO123"));
+        assertEquals("LEGADO123", store.resolver());
+    }
+
+    @Test
+    void legadoMantidoSeMigracaoFalhar() throws Exception {
+        Path chavesBloqueadas = home.resolve("bloqueio");
+        Files.writeString(chavesBloqueadas, "não é pasta"); // impede criar a pasta de chaves
+        TokenStore store = new TokenStore(k -> null, home, chavesBloqueadas.resolve("chaves"));
+        Files.createDirectories(store.arquivoLegado().getParent());
+        Files.writeString(store.arquivoLegado(), "LEGADO123");
+        MoodleException e = assertThrows(MoodleException.class, store::resolver);
+        assertFalse(e.getMessage().contains("LEGADO123"));
+        assertEquals("LEGADO123", Files.readString(store.arquivoLegado()));
+        assertFalse(Files.exists(store.arquivo()));
+    }
+
+    @Test
+    void cifradoPrevaleceSobreLegadoEsquecido() throws Exception {
+        TokenStore store = new TokenStore(k -> null, home);
+        store.salvar(url("a:::CIFRADO"));
+        Files.writeString(store.arquivoLegado(), "VELHO");
+        assertEquals("CIFRADO", store.resolver());
+        assertFalse(Files.exists(store.arquivoLegado()));
+    }
+
+    @Test
+    void chavePerdidaPedeReconfigurar() throws Exception {
+        TokenStore store = new TokenStore(k -> null, home);
+        store.salvar(url("a:::SEGREDO"));
+        Files.delete(store.pastaChaves().resolve("chave-privada.pem"));
+        MoodleException e = assertThrows(MoodleException.class, store::resolver);
+        assertTrue(e.getMessage().contains("Configure o token de novo"), e.getMessage());
+        assertFalse(Files.exists(store.pastaChaves().resolve("chave-privada.pem")));
+        store.salvar(url("a:::SEGREDO2"));
+        assertEquals("SEGREDO2", store.resolver());
     }
 
     @Test

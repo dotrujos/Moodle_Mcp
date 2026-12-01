@@ -19,5 +19,6 @@ final class TesteToken {
 
     static void apagar(TokenStore store) throws Exception {
         Files.deleteIfExists(store.arquivo());
+        Files.deleteIfExists(store.arquivoLegado());
     }
 }

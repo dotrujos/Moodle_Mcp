@@ -9,10 +9,19 @@ import java.util.Optional;
 
 public class Beans {
 
-    /** {@code moodle.home} só existe para testes; em produção é o perfil do usuário. */
+    /**
+     * {@code moodle.home} e {@code moodle.keys-dir} só existem para testes; em produção são
+     * {@code %USERPROFILE%} e {@code %LOCALAPPDATA%\moodle-mcp\chaves}.
+     */
     @Produces
     @Singleton
-    TokenStore tokenStore(@ConfigProperty(name = "moodle.home") Optional<String> home) {
-        return home.map(h -> new TokenStore(System::getenv, Path.of(h))).orElseGet(TokenStore::padrao);
+    TokenStore tokenStore(@ConfigProperty(name = "moodle.home") Optional<String> home,
+            @ConfigProperty(name = "moodle.keys-dir") Optional<String> pastaChaves) {
+        if (home.isEmpty()) {
+            return TokenStore.padrao();
+        }
+        Path h = Path.of(home.get());
+        return pastaChaves.map(k -> new TokenStore(System::getenv, h, Path.of(k)))
+                .orElseGet(() -> new TokenStore(System::getenv, h));
     }
 }
