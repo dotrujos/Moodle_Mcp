@@ -33,7 +33,7 @@ Sobre o `baixar_arquivos_curso`:
 O login é SSO Office 365, então usuário e senha não funcionam pela API. O caminho é o fluxo
 oficial do app móvel:
 
-1. Já logado no Moodle, abra o DevTools (F12), vá à aba **Network** e marque **Preserve log**.
+1. Já logado no Moodle, abra o DevTools (F12), vá à aba **Network** e marque **Preserve log**/**Keep Log**.
 2. Abra esta URL (o `passport` pode ser qualquer número):
 
    ```
@@ -99,7 +99,6 @@ Para seguir, clique em **Mais informações** e depois em **Executar assim mesmo
 ### Pré-requisito (só na máquina que compila)
 
 - Um **JDK 25** em `JAVA_HOME`. Ele já traz o `jlink` e o `jpackage`.
-- Não precisa de compilador C/C++ nem do Visual Studio Build Tools.
 - Este projeto foi testado com o GraalVM CE 25.0.5.1. Com ele, o JIT Graal (~35 MB) fica de fora do runtime embutido.
 
 ### Testes
