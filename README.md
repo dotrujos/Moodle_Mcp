@@ -63,7 +63,7 @@ O login é SSO Office 365, então usuário e senha não funcionam pela API. O ca
 oficial do app móvel:
 
 1. Já logado no Moodle, abra o DevTools (F12), vá à aba **Network** e marque **Preserve log**/**Keep Log**.
-2. Abra esta URL (o `passport` pode ser qualquer número):
+2. Abra esta URL na mesma aba que você está no moodle (ou seja, não crie uma nova):
 
    ```
    https://graduacao.mackenzie.br/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=656&urlscheme=moodlemobile
