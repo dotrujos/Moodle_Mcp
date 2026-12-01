@@ -13,7 +13,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Exe = (Resolve-Path $Exe).Path
-$esperadas = @('baixar_arquivos_curso', 'configurar_token', 'conteudo_curso', 'listar_cursos', 'notas', 'perfil', 'prazos')
+$esperadas = @('baixar_arquivos', 'baixar_arquivos_curso', 'configurar_token', 'conteudo_curso', 'listar_cursos', 'notas', 'perfil', 'prazos')
 
 $psi = [System.Diagnostics.ProcessStartInfo]::new($Exe)
 $psi.UseShellExecute = $false

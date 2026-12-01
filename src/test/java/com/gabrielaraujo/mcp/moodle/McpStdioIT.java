@@ -46,7 +46,11 @@ class McpStdioIT {
                 "{\"userid\":42,\"fullname\":\"Fulano\",\"sitename\":\"Stub\",\"release\":\"4.5\"}");
         STUB.funcao("core_course_get_contents", "[{\"name\":\"Semana 1: Introdução à Análise\",\"modules\":["
                 + "{\"id\":1,\"modname\":\"resource\",\"name\":\"Aula ação\",\"contents\":["
-                + "{\"filename\":\"estatística.pdf\",\"fileurl\":\"" + site + "/pluginfile.php/1/e.pdf\",\"filesize\":10}]}]}]");
+                + "{\"filename\":\"estatística.pdf\",\"fileurl\":\"" + site + "/pluginfile.php/1/e.pdf\",\"filesize\":10},"
+                + "{\"filename\":\"outro.pdf\",\"fileurl\":\"" + site + "/pluginfile.php/1/o.pdf\",\"filesize\":3}]}]}]");
+        STUB.funcao("core_course_get_courses_by_field", "{\"courses\":[{\"id\":5,\"shortname\":\"ADA\"}]}");
+        STUB.arquivo("/1/e.pdf", new StubMoodle.ArquivoStub(200, "0123456789".getBytes(StandardCharsets.UTF_8), false));
+        STUB.arquivo("/1/o.pdf", new StubMoodle.ArquivoStub(200, "abc".getBytes(StandardCharsets.UTF_8), false));
     }
 
     @AfterEach
@@ -191,14 +195,25 @@ class McpStdioIT {
             assertTrue(t.has("inputSchema"), t.toString());
         });
         assertEquals(new TreeSet<>(List.of("configurar_token", "perfil", "listar_cursos", "prazos", "notas",
-                "conteudo_curso", "baixar_arquivos_curso")), nomes);
+                "conteudo_curso", "baixar_arquivos_curso", "baixar_arquivos")), nomes);
 
-        // descrição do destino orienta a só passar quando o usuário pedir, e cita a pasta padrão
         for (JsonNode t : tools) {
-            if (t.path("name").asText().equals("baixar_arquivos_curso")) {
-                String destino = t.path("inputSchema").path("properties").path("destino").path("description").asText();
+            String nome = t.path("name").asText();
+            JsonNode props = t.path("inputSchema").path("properties");
+            if (nome.startsWith("baixar_arquivos")) {
+                // destino: só quando o usuário pedir, citando a pasta padrão
+                String destino = props.path("destino").path("description").asText();
                 assertTrue(destino.contains("Documents\\Moodle"), destino);
                 assertTrue(destino.contains("usuário pedir"), destino);
+            }
+            if (nome.equals("baixar_arquivos")) {
+                assertTrue(t.path("description").asText().contains("conteudo_curso"), t.toString());
+                assertTrue(t.path("description").asText().contains("pergunte ao usuário"), t.toString());
+                assertEquals("array", props.path("ids").path("type").asText(), t.toString());
+                assertEquals("string", props.path("ids").path("items").path("type").asText(), t.toString());
+            }
+            if (nome.equals("conteudo_curso")) {
+                assertTrue(t.path("description").asText().contains("publicadoEm"), t.toString());
             }
         }
 
@@ -211,12 +226,29 @@ class McpStdioIT {
         assertEquals("estatística.pdf",
                 conteudo.path("secoes").get(0).path("modulos").get(0).path("arquivos").get(0).path("nome").asText());
 
+        // download seletivo com ids em JSON: só o escolhido, com acento no nome
+        String idEscolhido = conteudo.path("secoes").get(0).path("modulos").get(0).path("arquivos").get(0)
+                .path("id").asText();
+        assertEquals("1:/estatística.pdf", idEscolhido);
+        Path destino = Files.createTempDirectory("mcp-stdio-dest");
+        int downloadsAntes = STUB.downloads.size();
+        JsonNode rb = s.tool("baixar_arquivos", "{\"cursoId\":5,\"ids\":[" + JSON.writeValueAsString(idEscolhido)
+                + "],\"destino\":" + JSON.writeValueAsString(destino.toString()) + "}");
+        assertFalse(rb.path("isError").asBoolean(), rb.toString());
+        JsonNode sel = textoJson(rb);
+        assertEquals(1, sel.path("baixados").asInt(), sel.toString());
+        Path baixado = Path.of(sel.path("itens").get(0).path("caminho").asText());
+        assertEquals(destino.resolve("ADA").resolve("01 - Semana 1_ Introdução à Análise").resolve("estatística.pdf"),
+                baixado);
+        assertEquals("0123456789", Files.readString(baixado));
+        assertEquals(downloadsAntes + 1, STUB.downloads.size());
+
         // erro de tool não derruba o servidor
         JsonNode r4 = s.tool("notas", "{}");
         assertTrue(r4.path("isError").asBoolean(), r4.toString());
         assertFalse(r4.toString().contains("TOKEN-FALSO-IT"), r4.toString());
 
-        assertEquals(7, s.pedir("tools/list", null).path("result").path("tools").size());
+        assertEquals(8, s.pedir("tools/list", null).path("result").path("tools").size());
     }
 
     @Test

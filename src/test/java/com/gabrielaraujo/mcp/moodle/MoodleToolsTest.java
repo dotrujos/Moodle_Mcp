@@ -164,7 +164,8 @@ class MoodleToolsTest {
         var secao = r.secoes().get(0);
         assertEquals("Semana 1", secao.nome());
         assertEquals(1, secao.modulos().get(0).arquivos().size());
-        assertEquals(new Resultados.Arquivo("a.pdf", 10), secao.modulos().get(0).arquivos().get(0));
+        assertEquals("a.pdf", secao.modulos().get(0).arquivos().get(0).nome());
+        assertEquals(10, secao.modulos().get(0).arquivos().get(0).tamanhoBytes());
         assertTrue(secao.modulos().get(1).arquivos().isEmpty());
     }
 

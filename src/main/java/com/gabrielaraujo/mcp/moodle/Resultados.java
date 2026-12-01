@@ -42,16 +42,22 @@ public final class Resultados {
     public record Notas(long cursoId, List<Nota> notas) {
     }
 
+    /**
+     * @param id use em {@code baixar_arquivos}
+     * @param caminho pasta dentro do módulo (ex.: {@code /} ou {@code /listas/})
+     * @param publicadoEm ISO-8601 no fuso local; {@code null} se o Moodle não informar
+     */
     @RegisterForReflection
-    public record Arquivo(String nome, long tamanhoBytes) {
+    public record Arquivo(String id, String nome, String caminho, long tamanhoBytes, String tipoMime,
+            String publicadoEm, String modificadoEm) {
     }
 
     @RegisterForReflection
-    public record Modulo(String tipo, String nome, List<Arquivo> arquivos) {
+    public record Modulo(long id, String tipo, String nome, String descricao, List<Arquivo> arquivos) {
     }
 
     @RegisterForReflection
-    public record Secao(String nome, List<Modulo> modulos) {
+    public record Secao(int numero, String nome, String resumo, List<Modulo> modulos) {
     }
 
     @RegisterForReflection
@@ -60,5 +66,14 @@ public final class Resultados {
 
     @RegisterForReflection
     public record RelatorioDownload(String pasta, int baixados, int pulados, int falhos, List<String> falhas) {
+    }
+
+    /** @param status {@code baixado}, {@code pulado} (já existia com o mesmo tamanho) ou {@code falhou} */
+    @RegisterForReflection
+    public record ItemBaixado(String id, String nome, String caminho, String status, String motivo) {
+    }
+
+    @RegisterForReflection
+    public record ResultadoSelecao(String pasta, int baixados, int pulados, int falhos, List<ItemBaixado> itens) {
     }
 }

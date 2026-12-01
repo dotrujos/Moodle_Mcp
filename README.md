@@ -18,8 +18,27 @@ Moodle da Mackenzie (`graduacao.mackenzie.br`). Ele é distribuído como um zip 
 | `listar_cursos` | — | Disciplinas inscritas (`id`, `nome`, `nomeCurto`) |
 | `prazos` | `dias` (1–365, padrão 30) | Entregas e eventos do período, com dias e horas restantes |
 | `notas` | `cursoId` | Notas do curso (`Total do curso`, ou `--` quando ainda não há nota) |
-| `conteudo_curso` | `cursoId` | Seções → módulos → arquivos |
+| `conteudo_curso` | `cursoId` | Seções → módulos → arquivos, com `id` de cada arquivo, datas (`publicadoEm`, `modificadoEm`), tipo e descrições |
 | `baixar_arquivos_curso` | `cursoId`, `destino` opcional | Baixa todos os arquivos para `<destino>\<curso>\<NN - seção>\` |
+| `baixar_arquivos` | `cursoId`, `ids`, `destino` opcional | Baixa só os arquivos escolhidos (ids do `conteudo_curso`), nas mesmas pastas |
+
+### Baixar arquivos específicos
+
+Peça em linguagem natural, sempre dizendo a disciplina:
+
+- "Baixe o PDF da última aula de Circuitos Digitais"
+- "Baixe o PDF de Circuitos Digitais do dia 12/03"
+- "Baixe o arquivo `lista3.pdf` de Análise de Dados"
+- "Baixe o PDF mais recente de Cálculo"
+
+O Claude acha a disciplina (`listar_cursos`), lê o conteúdo dela (`conteudo_curso`) e escolhe pelos
+metadados. "Última aula" e "mais recente" usam a data de publicação mais nova. "Do dia 12/03" usa as datas
+e os textos das seções e módulos, e o nome serve para "o arquivo X". Se houver mais de um candidato
+parecido, ele pergunta antes. Depois chama `baixar_arquivos` só com os escolhidos. O resultado mostra
+onde cada arquivo ficou.
+
+O arquivo vai para a mesma pasta e com o mesmo nome que teria no download completo. Por isso, baixar o
+curso inteiro antes ou depois não gera cópia duplicada.
 
 Sobre o `baixar_arquivos_curso`:
 

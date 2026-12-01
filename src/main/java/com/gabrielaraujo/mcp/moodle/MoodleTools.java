@@ -11,7 +11,9 @@ import com.gabrielaraujo.mcp.moodle.Resultados.Notas;
 import com.gabrielaraujo.mcp.moodle.Resultados.Perfil;
 import com.gabrielaraujo.mcp.moodle.Resultados.Prazo;
 import com.gabrielaraujo.mcp.moodle.Resultados.Prazos;
+import com.gabrielaraujo.mcp.moodle.Resultados.ItemBaixado;
 import com.gabrielaraujo.mcp.moodle.Resultados.RelatorioDownload;
+import com.gabrielaraujo.mcp.moodle.Resultados.ResultadoSelecao;
 import com.gabrielaraujo.mcp.moodle.Resultados.Secao;
 import com.gabrielaraujo.mcp.moodle.Resultados.TokenConfigurado;
 import io.quarkiverse.mcp.server.Tool;
@@ -151,26 +153,47 @@ public class MoodleTools {
         });
     }
 
-    @Tool(name = "conteudo_curso", description = "Seções, módulos e arquivos de um curso (id vem de listar_cursos).")
+    @Tool(name = "conteudo_curso", description = "Lista seções, módulos e arquivos de uma disciplina (cursoId vem "
+            + "de listar_cursos), com o id de cada arquivo, datas de publicação/modificação (publicadoEm, "
+            + "modificadoEm), tipo (tipoMime), resumo da seção e descrição do módulo. Use para achar arquivos "
+            + "pedidos em linguagem natural: 'a última aula' ou 'o PDF mais recente' = maior publicadoEm; "
+            + "'o PDF do dia 12/03' = data ou texto da seção/módulo; 'o arquivo X' = nome. Depois baixe com "
+            + "baixar_arquivos usando os ids escolhidos.")
     public Conteudo conteudoCurso(@ToolArg(description = "Id do curso") Long cursoId) {
         long id = validarCurso(cursoId);
         return executar(() -> {
             List<Secao> secoes = new ArrayList<>();
+            int indice = 0;
             for (JsonNode s : moodle.chamar("core_course_get_contents", Map.of("courseid", id))) {
                 List<Modulo> modulos = new ArrayList<>();
                 for (JsonNode m : s.path("modules")) {
                     List<Arquivo> arquivos = new ArrayList<>();
                     for (JsonNode a : m.path("contents")) {
                         if (!texto(a, "fileurl").isEmpty()) {
-                            arquivos.add(new Arquivo(a.path("filename").asText(), a.path("filesize").asLong()));
+                            arquivos.add(new Arquivo(PlanoDownload.idArquivo(m, a), a.path("filename").asText(),
+                                    a.path("filepath").asText("/"), a.path("filesize").asLong(),
+                                    texto(a, "mimetype"), iso(a.path("timecreated").asLong(0)),
+                                    iso(a.path("timemodified").asLong(0))));
                         }
                     }
-                    modulos.add(new Modulo(m.path("modname").asText(), m.path("name").asText(), arquivos));
+                    modulos.add(new Modulo(m.path("id").asLong(), m.path("modname").asText(), m.path("name").asText(),
+                            TextoHtml.textoSimples(texto(m, "description"), TextoHtml.MAX_DESCRICAO), arquivos));
                 }
-                secoes.add(new Secao(s.path("name").asText(), modulos));
+                secoes.add(new Secao(s.path("section").asInt(indice), s.path("name").asText(),
+                        TextoHtml.textoSimples(texto(s, "summary"), TextoHtml.MAX_DESCRICAO), modulos));
+                indice++;
             }
             return new Conteudo(id, secoes);
         });
+    }
+
+    /** Epoch (s) → ISO-8601 no fuso local; 0/ausente → {@code null}. */
+    static String iso(long epochSegundos) {
+        if (epochSegundos <= 0) {
+            return null;
+        }
+        return DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
+                Instant.ofEpochSecond(epochSegundos).atZone(ZoneId.systemDefault()).toOffsetDateTime());
     }
 
     @Tool(name = "baixar_arquivos_curso", description = "Baixa todos os arquivos de um curso para "
@@ -184,50 +207,94 @@ public class MoodleTools {
                     + "%USERPROFILE%\\Documents\\Moodle).", required = false) String destino) {
         long id = validarCurso(cursoId);
         return executar(() -> {
-            JsonNode cursos = moodle.chamar("core_course_get_courses_by_field", Map.of("field", "id", "value", id))
-                    .path("courses");
-            if (cursos.isEmpty()) {
-                throw new MoodleException("Curso " + id + " não encontrado.");
-            }
-            Path base = destino != null && !destino.isBlank() ? Path.of(destino) : pastaPadrao();
-            Path pastaCurso = base.resolve(NomesArquivo.sanitizar(cursos.get(0).path("shortname").asText(),
-                    NomesArquivo.MAX_CURSO)).toAbsolutePath().normalize();
-
+            Path pastaCurso = pastaCurso(id, destino);
+            List<PlanoDownload.Item> plano = PlanoDownload.planejar(
+                    moodle.chamar("core_course_get_contents", Map.of("courseid", id)), pastaCurso);
             int baixados = 0;
             int pulados = 0;
             List<String> falhas = new ArrayList<>();
-            int indice = 0;
-            for (JsonNode s : moodle.chamar("core_course_get_contents", Map.of("courseid", id))) {
-                indice++;
-                Path pastaSecao = pastaCurso.resolve(NomesArquivo.pastaSecao(indice, s.path("name").asText()));
-                NomesArquivo.Secao nomes = new NomesArquivo.Secao();
-                for (JsonNode m : s.path("modules")) {
-                    for (JsonNode a : m.path("contents")) {
-                        String url = texto(a, "fileurl");
-                        if (url.isEmpty()) {
-                            continue;
-                        }
-                        String original = a.path("filename").asText();
-                        Path alvo = pastaSecao.resolve(nomes.reservar(original, m.path("id").asLong()));
-                        if (!NomesArquivo.dentroDe(pastaCurso, alvo)) {
-                            falhas.add(original + " (nome inválido)");
-                            continue;
-                        }
-                        if (mesmoTamanho(alvo, a.path("filesize").asLong(-1))) {
-                            pulados++;
-                            continue;
-                        }
-                        try {
-                            moodle.baixar(url, alvo, original);
-                            baixados++;
-                        } catch (MoodleException e) {
-                            falhas.add(e.getMessage());
-                        }
-                    }
+            for (PlanoDownload.Item item : plano) {
+                ItemBaixado r = executarItem(item);
+                switch (r.status()) {
+                    case BAIXADO -> baixados++;
+                    case PULADO -> pulados++;
+                    default -> falhas.add(r.motivo());
                 }
             }
             return new RelatorioDownload(pastaCurso.toString(), baixados, pulados, falhas.size(), falhas);
         });
+    }
+
+    static final String BAIXADO = "baixado";
+    static final String PULADO = "pulado";
+    static final String FALHOU = "falhou";
+
+    @Tool(name = "baixar_arquivos", description = "Baixa só os arquivos escolhidos de uma disciplina. Os 'ids' vêm de "
+            + "conteudo_curso: chame-a antes, leia os metadados (nome, publicadoEm, seção, descrição) e escolha o que "
+            + "corresponde ao pedido do usuário. Se houver mais de um candidato plausível, pergunte ao usuário antes de "
+            + "baixar. Sem 'destino', usa a pasta padrão (MOODLE_DOWNLOAD_DIR, ou %USERPROFILE%\\Documents\\Moodle). "
+            + "Os arquivos ficam em <destino>\\<nome curto do curso>\\<NN - seção>\\, com os mesmos nomes do "
+            + "download completo; o resultado traz o caminho de cada um.")
+    public ResultadoSelecao baixarArquivos(
+            @ToolArg(description = "Id do curso") Long cursoId,
+            @ToolArg(description = "Ids dos arquivos, exatamente como devolvidos por conteudo_curso "
+                    + "(ex.: \"4512:/aula03.pdf\")") List<String> ids,
+            @ToolArg(description = "Pasta base de destino. Só informe quando o usuário pedir uma pasta específica; "
+                    + "caso contrário omita, e a pasta padrão será usada (MOODLE_DOWNLOAD_DIR ou "
+                    + "%USERPROFILE%\\Documents\\Moodle).", required = false) String destino) {
+        long id = validarCurso(cursoId);
+        List<String> pedidos = ids == null ? List.of()
+                : ids.stream().filter(s -> s != null && !s.isBlank()).map(String::strip).distinct().toList();
+        if (pedidos.isEmpty()) {
+            throw new ToolCallException("Parâmetro 'ids' obrigatório: lista com ao menos um id de conteudo_curso.");
+        }
+        return executar(() -> {
+            Path pastaCurso = pastaCurso(id, destino);
+            Map<String, PlanoDownload.Item> porId = new LinkedHashMap<>();
+            for (PlanoDownload.Item item : PlanoDownload.planejar(
+                    moodle.chamar("core_course_get_contents", Map.of("courseid", id)), pastaCurso)) {
+                porId.putIfAbsent(item.id(), item);
+            }
+            List<ItemBaixado> itens = new ArrayList<>();
+            for (String pedido : pedidos) {
+                PlanoDownload.Item item = porId.get(pedido);
+                itens.add(item == null
+                        ? new ItemBaixado(pedido, null, null, FALHOU, "não encontrado no curso")
+                        : executarItem(item));
+            }
+            int baixados = (int) itens.stream().filter(i -> BAIXADO.equals(i.status())).count();
+            int pulados = (int) itens.stream().filter(i -> PULADO.equals(i.status())).count();
+            return new ResultadoSelecao(pastaCurso.toString(), baixados, pulados,
+                    itens.size() - baixados - pulados, itens);
+        });
+    }
+
+    /** Pasta do curso: {@code <destino ou padrão>\<shortname sanitizado>}. */
+    private Path pastaCurso(long id, String destino) {
+        JsonNode cursos = moodle.chamar("core_course_get_courses_by_field", Map.of("field", "id", "value", id))
+                .path("courses");
+        if (cursos.isEmpty()) {
+            throw new MoodleException("Curso " + id + " não encontrado.");
+        }
+        Path base = destino != null && !destino.isBlank() ? Path.of(destino) : pastaPadrao();
+        return base.resolve(NomesArquivo.sanitizar(cursos.get(0).path("shortname").asText(), NomesArquivo.MAX_CURSO))
+                .toAbsolutePath().normalize();
+    }
+
+    private ItemBaixado executarItem(PlanoDownload.Item item) {
+        String caminho = item.alvo().toString();
+        if (!item.valido()) {
+            return new ItemBaixado(item.id(), item.nomeOriginal(), null, FALHOU, item.nomeOriginal() + " (nome inválido)");
+        }
+        if (mesmoTamanho(item.alvo(), item.filesize())) {
+            return new ItemBaixado(item.id(), item.nomeOriginal(), caminho, PULADO, null);
+        }
+        try {
+            moodle.baixar(item.fileurl(), item.alvo(), item.nomeOriginal());
+            return new ItemBaixado(item.id(), item.nomeOriginal(), caminho, BAIXADO, null);
+        } catch (MoodleException e) {
+            return new ItemBaixado(item.id(), item.nomeOriginal(), caminho, FALHOU, e.getMessage());
+        }
     }
 
     private Path pastaPadrao() {
