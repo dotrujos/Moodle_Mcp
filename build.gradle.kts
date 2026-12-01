@@ -22,7 +22,7 @@ dependencies {
 }
 
 group = "com.gabrielaraujo.mcp.moodle"
-version = "1.0.0-SNAPSHOT"
+version = "1.0.1"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_25
@@ -62,7 +62,8 @@ tasks.register<Test>("smokeTest") {
 // --- Distribuição Windows: jlink (runtime reduzido) + jpackage (moodle-mcp.exe) -------------
 // Usa o JDK que roda o Gradle (JAVA_HOME), que precisa ser 25+. Não exige compilador C/C++.
 
-val appVersion = "1.0.0"
+// jpackage só aceita versões numéricas (ex.: 1.0.1), sem sufixo -SNAPSHOT
+val appVersion = project.version.toString().substringBefore("-")
 val jdkBin = File(System.getProperty("java.home"), "bin")
 val runtimeModules = listOf(
     "java.base", "java.compiler", "java.desktop", "java.instrument", "java.logging",

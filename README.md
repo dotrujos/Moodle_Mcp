@@ -2,7 +2,7 @@
 
 Servidor **MCP** (Model Context Protocol) que deixa o Claude, ou outro cliente MCP, consultar o
 Moodle da Mackenzie (`graduacao.mackenzie.br`). Ele é distribuído como um zip para Windows x64
-(`moodle-mcp-1.0.0-windows-x64.zip`, ~50 MB). Dentro dele, a pasta `moodle-mcp\` traz o
+(`moodle-mcp-1.0.1-windows-x64.zip`, ~50 MB). Dentro dele, a pasta `moodle-mcp\` traz o
 `moodle-mcp.exe` e um Java embutido, então roda **sem Java instalado**.
 
 > Copie a **pasta inteira**: o `.exe` precisa das pastas `app\` e `runtime\` ao lado dele.
@@ -166,7 +166,7 @@ $env:JAVA_HOME = "C:\caminho\do\jdk-25"
 O comando gera:
 
 - `build\dist\moodle-mcp\`: a pasta com `moodle-mcp.exe`, `app\` e `runtime\`;
-- `build\dist\moodle-mcp-1.0.0-windows-x64.zip`: a mesma pasta, zipada, para distribuir.
+- `build\dist\moodle-mcp-1.0.1-windows-x64.zip`: a mesma pasta, zipada, para distribuir.
 
 Para conferir o `.exe` sem Java no ambiente:
 
