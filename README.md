@@ -1,0 +1,150 @@
+# moodle-mcp
+
+Servidor **MCP** (Model Context Protocol) que deixa o Claude, ou outro cliente MCP, consultar o
+Moodle da Mackenzie (`graduacao.mackenzie.br`). Ele é distribuído como um zip para Windows x64
+(`moodle-mcp-1.0.0-windows-x64.zip`, ~50 MB). Dentro dele, a pasta `moodle-mcp\` traz o
+`moodle-mcp.exe` e um Java embutido, então roda **sem Java instalado**.
+
+> Copie a **pasta inteira**: o `.exe` precisa das pastas `app\` e `runtime\` ao lado dele.
+
+É o sucessor do script `moodle.py`. Ele só faz leituras na API: nunca envia tarefas nem mensagens.
+
+## Tools
+
+| Tool | Parâmetros | O que faz |
+|---|---|---|
+| `configurar_token` | `url` | Grava o token a partir da URL `moodlemobile://token=...` |
+| `perfil` | — | Nome, userid, site e versão do Moodle; serve para conferir o token |
+| `listar_cursos` | — | Disciplinas inscritas (`id`, `nome`, `nomeCurto`) |
+| `prazos` | `dias` (1–365, padrão 30) | Entregas e eventos do período, com dias e horas restantes |
+| `notas` | `cursoId` | Notas do curso (`Total do curso`, ou `--` quando ainda não há nota) |
+| `conteudo_curso` | `cursoId` | Seções → módulos → arquivos |
+| `baixar_arquivos_curso` | `cursoId`, `destino` opcional | Baixa todos os arquivos para `<destino>\<curso>\<NN - seção>\` |
+
+Sobre o `baixar_arquivos_curso`:
+
+- Arquivos que já existem com o mesmo tamanho são pulados.
+- Se dois módulos da mesma seção tiverem arquivos com o mesmo nome, o segundo recebe ` (<id do módulo>)` no nome.
+- Nomes inválidos no Windows são corrigidos automaticamente.
+- Em cursos grandes ele demora, porque baixa **um arquivo por vez**. O servidor da Mackenzie derruba rajadas de requisições.
+
+## 1. Pegar o token
+
+O login é SSO Office 365, então usuário e senha não funcionam pela API. O caminho é o fluxo
+oficial do app móvel:
+
+1. Já logado no Moodle, abra o DevTools (F12), vá à aba **Network** e marque **Preserve log**.
+2. Abra esta URL (o `passport` pode ser qualquer número):
+
+   ```
+   https://graduacao.mackenzie.br/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=656&urlscheme=moodlemobile
+   ```
+
+3. O navegador não consegue abrir `moodlemobile://`. Isso é esperado.
+4. No Network, abra a requisição `launch.php`, vá em **Response Headers** e copie o valor de `Location:`.
+5. Salve o token de **uma** destas formas:
+
+   ```powershell
+   .\moodle-mcp.exe token "moodlemobile://token=eyJ..."
+   ```
+
+   - pelo chat, pedindo ao Claude para usar a tool `configurar_token` com a URL;
+   - ou definindo a variável de ambiente `MOODLE_TOKEN` com o token já decodificado.
+
+O token fica em `%USERPROFILE%\.moodle-mcp\token`. Se `MOODLE_TOKEN` estiver definida, ela tem precedência.
+O token não expira sozinho: só deixa de valer se você trocar a senha ou se o administrador o revogar.
+
+> ⚠️ O token dá **acesso total à sua conta** pela API. Não faça commit dele, não cole em chats e não compartilhe o arquivo.
+
+## 2. Registrar no cliente MCP
+
+Extraia o zip numa pasta fixa, por exemplo `C:\Ferramentas\`. O executável fica em
+`C:\Ferramentas\moodle-mcp\moodle-mcp.exe`.
+
+**Claude Desktop**: edite `%APPDATA%\Claude\claude_desktop_config.json` e reinicie o app:
+
+```json
+{
+  "mcpServers": {
+    "moodle": {
+      "command": "C:\\Ferramentas\\moodle-mcp\\moodle-mcp.exe"
+    }
+  }
+}
+```
+
+**Claude Code**:
+
+```powershell
+claude mcp add moodle -- C:\Ferramentas\moodle-mcp\moodle-mcp.exe
+```
+
+### Variáveis de ambiente (opcionais)
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `MOODLE_TOKEN` | — | Token, com precedência sobre o arquivo |
+| `MOODLE_SITE` | `https://graduacao.mackenzie.br` | Outro Moodle |
+| `MOODLE_DOWNLOAD_DIR` | `%USERPROFILE%\Documents\Moodle` | Pasta padrão do `baixar_arquivos_curso` |
+
+No Claude Desktop, essas variáveis entram em `"env": { "MOODLE_DOWNLOAD_DIR": "D:\\Faculdade" }`, ao lado de `"command"`.
+
+### Windows SmartScreen
+
+O `.exe` não é assinado. Na primeira execução o Windows pode mostrar "O Windows protegeu o computador".
+Para seguir, clique em **Mais informações** e depois em **Executar assim mesmo**.
+
+## 3. Compilar
+
+### Pré-requisito (só na máquina que compila)
+
+- Um **JDK 25** em `JAVA_HOME`. Ele já traz o `jlink` e o `jpackage`.
+- Não precisa de compilador C/C++ nem do Visual Studio Build Tools.
+- Este projeto foi testado com o GraalVM CE 25.0.5.1. Com ele, o JIT Graal (~35 MB) fica de fora do runtime embutido.
+
+### Testes
+
+```powershell
+$env:JAVA_HOME = "C:\caminho\do\jdk-25"
+.\gradlew.bat test          # testes unitários e de tools contra um Moodle falso local
+.\gradlew.bat smokeTest     # sobe o servidor de verdade (jar) e conversa via stdio
+```
+
+### Gerar o `.exe`
+
+```powershell
+.\gradlew.bat distZip
+```
+
+O comando gera:
+
+- `build\dist\moodle-mcp\`: a pasta com `moodle-mcp.exe`, `app\` e `runtime\`;
+- `build\dist\moodle-mcp-1.0.0-windows-x64.zip`: a mesma pasta, zipada, para distribuir.
+
+Para conferir o `.exe` sem Java no ambiente:
+
+```powershell
+.\scripts\smoke-test.ps1
+```
+
+```powershell
+.\gradlew.bat smokeTest "-PmcpExe=$PWD\build\dist\moodle-mcp\moodle-mcp.exe"
+```
+
+O primeiro faz o handshake e o `tools/list`. O segundo roda o protocolo completo contra um Moodle falso.
+
+Os testes nunca acessam o Moodle real. Para testar com a sua conta, registre o `.exe` no Claude e
+peça `perfil`, `listar_cursos` e `prazos`.
+
+## Estrutura
+
+```
+src/main/java/com/gabrielaraujo/mcp/moodle/
+├── Main.java           # entrada: subcomando `token` ou servidor MCP stdio
+├── MoodleTools.java    # as 7 tools MCP
+├── MoodleClient.java   # HTTP: POST da API, retry/backoff, 1 requisição por vez, downloads
+├── TokenStore.java     # extrair/gravar/resolver o token
+├── NomesArquivo.java   # nomes seguros para Windows, colisões
+├── Resultados.java     # records devolvidos pelas tools
+└── Beans.java          # produtor CDI do TokenStore
+```

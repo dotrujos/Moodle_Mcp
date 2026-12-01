@@ -1,0 +1,274 @@
+package com.gabrielaraujo.mcp.moodle;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.gabrielaraujo.mcp.moodle.Resultados.Arquivo;
+import com.gabrielaraujo.mcp.moodle.Resultados.Conteudo;
+import com.gabrielaraujo.mcp.moodle.Resultados.Curso;
+import com.gabrielaraujo.mcp.moodle.Resultados.Cursos;
+import com.gabrielaraujo.mcp.moodle.Resultados.Modulo;
+import com.gabrielaraujo.mcp.moodle.Resultados.Nota;
+import com.gabrielaraujo.mcp.moodle.Resultados.Notas;
+import com.gabrielaraujo.mcp.moodle.Resultados.Perfil;
+import com.gabrielaraujo.mcp.moodle.Resultados.Prazo;
+import com.gabrielaraujo.mcp.moodle.Resultados.Prazos;
+import com.gabrielaraujo.mcp.moodle.Resultados.RelatorioDownload;
+import com.gabrielaraujo.mcp.moodle.Resultados.Secao;
+import com.gabrielaraujo.mcp.moodle.Resultados.TokenConfigurado;
+import io.quarkiverse.mcp.server.Tool;
+import io.quarkiverse.mcp.server.ToolArg;
+import io.quarkiverse.mcp.server.ToolCallException;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+
+/** Tools MCP: só leitura, exceto gravar o token local. */
+@ApplicationScoped
+public class MoodleTools {
+
+    static final int LIMITE_PAGINA = 50;
+    private static final int MAX_PAGINAS = 40;
+
+    @Inject
+    MoodleClient moodle;
+
+    @Inject
+    TokenStore tokenStore;
+
+    @ConfigProperty(name = "moodle.download-dir")
+    Optional<String> downloadDir;
+
+    /** userid por token, para não repetir core_webservice_get_site_info a cada tool. */
+    private final Map<String, Long> userIds = new ConcurrentHashMap<>();
+
+    @Tool(name = "configurar_token", description = "Grava o token do app móvel do Moodle a partir da URL "
+            + "moodlemobile://token=... (valor do header Location da launch.php). Devolve só o caminho do arquivo.")
+    public TokenConfigurado configurarToken(
+            @ToolArg(description = "URL completa moodlemobile://token=...") String url) {
+        return executar(() -> {
+            Path arq = tokenStore.salvar(url);
+            userIds.clear();
+            return new TokenConfigurado(arq.toString(), "Token salvo.");
+        });
+    }
+
+    @Tool(name = "perfil", description = "Confere o token e mostra quem é o usuário: nome, userid, site e versão do Moodle.")
+    public Perfil perfil() {
+        return executar(() -> {
+            JsonNode info = moodle.chamar("core_webservice_get_site_info", Map.of());
+            return new Perfil(info.path("fullname").asText(), info.path("userid").asLong(),
+                    info.path("sitename").asText(), info.path("release").asText("?"));
+        });
+    }
+
+    @Tool(name = "listar_cursos", description = "Lista as disciplinas em que o usuário está inscrito (id, nome, nome curto). "
+            + "O id é usado nas tools notas, conteudo_curso e baixar_arquivos_curso.")
+    public Cursos listarCursos() {
+        return executar(() -> {
+            JsonNode lista = moodle.chamar("core_enrol_get_users_courses", Map.of("userid", meuId()));
+            List<Curso> cursos = new ArrayList<>();
+            for (JsonNode c : lista) {
+                cursos.add(new Curso(c.path("id").asLong(), c.path("fullname").asText(), c.path("shortname").asText()));
+            }
+            return new Cursos(cursos.size(), cursos);
+        });
+    }
+
+    @Tool(name = "prazos", description = "Entregas e eventos com prazo de agora até N dias à frente (padrão 30), "
+            + "com dias e horas restantes.")
+    public Prazos prazos(
+            @ToolArg(description = "Quantos dias à frente (1 a 365). Padrão 30.", required = false) Integer dias) {
+        int janela = dias == null ? 30 : dias;
+        if (janela < 1 || janela > 365) {
+            throw new ToolCallException("Parâmetro 'dias' deve estar entre 1 e 365.");
+        }
+        return executar(() -> {
+            Instant agora = Instant.now();
+            long de = agora.getEpochSecond();
+            long ate = de + janela * 86_400L;
+            List<Prazo> prazos = new ArrayList<>();
+            Long depoisDe = null;
+            for (int pagina = 0; pagina < MAX_PAGINAS; pagina++) {
+                Map<String, Object> params = new LinkedHashMap<>();
+                params.put("timesortfrom", de);
+                params.put("timesortto", ate);
+                params.put("limitnum", LIMITE_PAGINA);
+                if (depoisDe != null) {
+                    params.put("aftereventid", depoisDe);
+                }
+                JsonNode eventos = moodle.chamar("core_calendar_get_action_events_by_timesort", params).path("events");
+                for (JsonNode e : eventos) {
+                    prazos.add(prazo(e, agora));
+                }
+                if (eventos.size() < LIMITE_PAGINA) {
+                    break;
+                }
+                depoisDe = eventos.get(eventos.size() - 1).path("id").asLong();
+            }
+            return new Prazos(janela, prazos.size(), prazos);
+        });
+    }
+
+    static Prazo prazo(JsonNode e, Instant agora) {
+        long quando = e.path("timesort").asLong();
+        long faltam = Math.max(0, quando - agora.getEpochSecond());
+        String data = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
+                Instant.ofEpochSecond(quando).atZone(ZoneId.systemDefault()).toOffsetDateTime());
+        return new Prazo(data, Math.ceilDiv(faltam, 86_400L), Math.ceilDiv(faltam, 3_600L),
+                e.path("course").path("shortname").asText(""), e.path("name").asText());
+    }
+
+    @Tool(name = "notas", description = "Notas do usuário em um curso (id vem de listar_cursos).")
+    public Notas notas(@ToolArg(description = "Id do curso") Long cursoId) {
+        long id = validarCurso(cursoId);
+        return executar(() -> {
+            Map<String, Object> params = new LinkedHashMap<>();
+            params.put("courseid", id);
+            params.put("userid", meuId());
+            JsonNode r = moodle.chamar("gradereport_user_get_grade_items", params);
+            List<Nota> notas = new ArrayList<>();
+            for (JsonNode u : r.path("usergrades")) {
+                for (JsonNode item : u.path("gradeitems")) {
+                    String nome = texto(item, "itemname");
+                    String nota = texto(item, "gradeformatted");
+                    notas.add(new Nota(nome.isEmpty() ? "Total do curso" : nome, nota.isEmpty() ? "--" : nota));
+                }
+            }
+            return new Notas(id, notas);
+        });
+    }
+
+    @Tool(name = "conteudo_curso", description = "Seções, módulos e arquivos de um curso (id vem de listar_cursos).")
+    public Conteudo conteudoCurso(@ToolArg(description = "Id do curso") Long cursoId) {
+        long id = validarCurso(cursoId);
+        return executar(() -> {
+            List<Secao> secoes = new ArrayList<>();
+            for (JsonNode s : moodle.chamar("core_course_get_contents", Map.of("courseid", id))) {
+                List<Modulo> modulos = new ArrayList<>();
+                for (JsonNode m : s.path("modules")) {
+                    List<Arquivo> arquivos = new ArrayList<>();
+                    for (JsonNode a : m.path("contents")) {
+                        if (!texto(a, "fileurl").isEmpty()) {
+                            arquivos.add(new Arquivo(a.path("filename").asText(), a.path("filesize").asLong()));
+                        }
+                    }
+                    modulos.add(new Modulo(m.path("modname").asText(), m.path("name").asText(), arquivos));
+                }
+                secoes.add(new Secao(s.path("name").asText(), modulos));
+            }
+            return new Conteudo(id, secoes);
+        });
+    }
+
+    @Tool(name = "baixar_arquivos_curso", description = "Baixa todos os arquivos de um curso para "
+            + "<destino>\\<nome curto do curso>\\<NN - seção>\\. Pula arquivos que já existem com o mesmo tamanho. "
+            + "Pode demorar em cursos grandes.")
+    public RelatorioDownload baixarArquivosCurso(
+            @ToolArg(description = "Id do curso") Long cursoId,
+            @ToolArg(description = "Pasta base de destino. Padrão: MOODLE_DOWNLOAD_DIR ou %USERPROFILE%\\Documents\\Moodle",
+                    required = false) String destino) {
+        long id = validarCurso(cursoId);
+        return executar(() -> {
+            JsonNode cursos = moodle.chamar("core_course_get_courses_by_field", Map.of("field", "id", "value", id))
+                    .path("courses");
+            if (cursos.isEmpty()) {
+                throw new MoodleException("Curso " + id + " não encontrado.");
+            }
+            Path base = destino != null && !destino.isBlank() ? Path.of(destino) : pastaPadrao();
+            Path pastaCurso = base.resolve(NomesArquivo.sanitizar(cursos.get(0).path("shortname").asText(),
+                    NomesArquivo.MAX_CURSO)).toAbsolutePath().normalize();
+
+            int baixados = 0;
+            int pulados = 0;
+            List<String> falhas = new ArrayList<>();
+            int indice = 0;
+            for (JsonNode s : moodle.chamar("core_course_get_contents", Map.of("courseid", id))) {
+                indice++;
+                Path pastaSecao = pastaCurso.resolve(NomesArquivo.pastaSecao(indice, s.path("name").asText()));
+                NomesArquivo.Secao nomes = new NomesArquivo.Secao();
+                for (JsonNode m : s.path("modules")) {
+                    for (JsonNode a : m.path("contents")) {
+                        String url = texto(a, "fileurl");
+                        if (url.isEmpty()) {
+                            continue;
+                        }
+                        String original = a.path("filename").asText();
+                        Path alvo = pastaSecao.resolve(nomes.reservar(original, m.path("id").asLong()));
+                        if (!NomesArquivo.dentroDe(pastaCurso, alvo)) {
+                            falhas.add(original + " (nome inválido)");
+                            continue;
+                        }
+                        if (mesmoTamanho(alvo, a.path("filesize").asLong(-1))) {
+                            pulados++;
+                            continue;
+                        }
+                        try {
+                            moodle.baixar(url, alvo, original);
+                            baixados++;
+                        } catch (MoodleException e) {
+                            falhas.add(e.getMessage());
+                        }
+                    }
+                }
+            }
+            return new RelatorioDownload(pastaCurso.toString(), baixados, pulados, falhas.size(), falhas);
+        });
+    }
+
+    private Path pastaPadrao() {
+        return downloadDir.filter(d -> !d.isBlank()).map(Path::of)
+                .orElseGet(() -> TokenStore.homePadrao().resolve("Documents").resolve("Moodle"));
+    }
+
+    private static boolean mesmoTamanho(Path alvo, long tamanho) {
+        try {
+            return tamanho >= 0 && Files.isRegularFile(alvo) && Files.size(alvo) == tamanho;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private long meuId() {
+        String token = tokenStore.resolver();
+        Long id = userIds.get(token);
+        if (id == null) {
+            id = moodle.chamar("core_webservice_get_site_info", Map.of()).path("userid").asLong();
+            userIds.put(token, id);
+        }
+        return id;
+    }
+
+    private static long validarCurso(Long cursoId) {
+        if (cursoId == null || cursoId <= 0) {
+            throw new ToolCallException("Parâmetro 'cursoId' obrigatório (inteiro positivo; veja listar_cursos).");
+        }
+        return cursoId;
+    }
+
+    private static String texto(JsonNode n, String campo) {
+        JsonNode v = n.get(campo);
+        return v == null || v.isNull() ? "" : v.asText("");
+    }
+
+    /** Converte erros de domínio em resultado de erro da tool, sem stack trace. */
+    private static <T> T executar(Supplier<T> acao) {
+        try {
+            return acao.get();
+        } catch (MoodleException e) {
+            throw new ToolCallException(e.getMessage());
+        }
+    }
+}
