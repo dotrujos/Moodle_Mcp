@@ -46,7 +46,7 @@
 ## 8. Verificação integrada
 
 - [x] 8.1 Rodar `.\gradlew.bat test` e o smoke test do `.exe`; verificar que tudo passa
-- [ ] 8.2 Pedir ao usuário um teste manual com a conta real (`perfil`, `listar_cursos`, `prazos`) pelo Claude Desktop ou Claude Code; nenhum agente chama o Moodle real por conta própria
+- [x] 8.2 Pedir ao usuário um teste manual com a conta real (`perfil`, `listar_cursos`, `prazos`) pelo Claude Desktop ou Claude Code; nenhum agente chama o Moodle real por conta própria
 
 ## Workflow follow-up
 
